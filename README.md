@@ -21,7 +21,9 @@ has happened to **9.0 / 9.1 / 9.2** (2026-06) and to **10.0 / 10.1** (found
   with an HTML page titled "trivial botcatcher" asking "what are you here
   for?";
 - `HEAD` is answered normally (`200` and the real `Content-Length`), so a link
-  check passes while the download itself cannot succeed.
+  check passes while the download itself cannot succeed. By 2026-12-06 that
+  had changed for most files: `HEAD` got the same `402` for 10.0-i386,
+  10.1-i386 and 10.0-amd64 (still `200` for 10.1-amd64), from two hosts.
 
 (In 2026-06 the cap was about 9 MiB and resuming from a home IP got past it.
 On 2026-10-20 resuming did not get past it from either host above; a home IP
@@ -51,9 +53,11 @@ the builder picks the right decompress path):
 | 9.1 evbarm-aarch64 | `NetBSD-9.1-evbarm-aarch64-arm64.img.gz` | `NetBSD-9.1/evbarm-aarch64/binary/gzimg/arm64.img.gz` | uploaded by hand |
 | 9.2 evbarm-aarch64 | `NetBSD-9.2-evbarm-aarch64-arm64.img.gz` | `NetBSD-9.2/evbarm-aarch64/binary/gzimg/arm64.img.gz` | uploaded by hand |
 | 10.0 amd64 | `NetBSD-10.0-amd64.iso` | `NetBSD-10.0/images/NetBSD-10.0-amd64.iso` | official `SHA512` |
+| 10.0 i386 | `NetBSD-10.0-i386.iso` | `NetBSD-10.0/images/NetBSD-10.0-i386.iso` | official `SHA512` |
 | 10.0 sparc64 | `NetBSD-10.0-sparc64.iso` | `NetBSD-10.0/images/NetBSD-10.0-sparc64.iso` | official `SHA512` |
 | 10.0 evbarm-aarch64 | `NetBSD-10.0-evbarm-aarch64-arm64.img.gz` | `NetBSD-10.0/evbarm-aarch64/binary/gzimg/arm64.img.gz` | size + `gzip -t` |
 | 10.1 amd64 | `NetBSD-10.1-amd64.iso` | `NetBSD-10.1/images/NetBSD-10.1-amd64.iso` | official `SHA512` |
+| 10.1 i386 | `NetBSD-10.1-i386.iso` | `NetBSD-10.1/images/NetBSD-10.1-i386.iso` | official `SHA512` |
 | 10.1 sparc64 | `NetBSD-10.1-sparc64.iso` | `NetBSD-10.1/images/NetBSD-10.1-sparc64.iso` | official `SHA512` |
 | 10.1 evbarm-aarch64 | `NetBSD-10.1-evbarm-aarch64-arm64.img.gz` | `NetBSD-10.1/evbarm-aarch64/binary/gzimg/arm64.img.gz` | size + `gzip -t` |
 
@@ -83,10 +87,13 @@ An archived release never changes, so an image only has to be synced once.
    `NetBSD-<rel>-<port>-`.
 2. Run the **Sync archived NetBSD images** workflow (`workflow_dispatch`) with
    the release tag to publish under (`v0.0.1`). For each entry it:
-   - takes the authoritative size from `archive.netbsd.org` (`HEAD` works);
+   - takes the authoritative size from `archive.netbsd.org` when its `HEAD`
+     answers; when it does not, a `checksum: official` entry uses the mirror's
+     size (the `SHA512` check below verifies the bytes) and a `checksum: gzip`
+     entry fails;
    - downloads the bytes in one resumable stream from an official mirror that
      still carries the release in its main tree (`ftp.uni-erlangen.de`, then
-     `ftp.fau.de`), skipping any mirror whose size differs;
+     `ftp.fau.de`), skipping any mirror whose size differs from the archive's;
    - verifies the file: `checksum: official` must match the `SHA512` file
      NetBSD publishes next to it (`images/SHA512`); `checksum: gzip` is for
      evbarm gzimg files, for which NetBSD publishes no checksum at all, and

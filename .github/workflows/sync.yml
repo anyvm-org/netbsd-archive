@@ -67,9 +67,11 @@ jobs:
         #           download.
         include:
         - { path: "NetBSD-10.0/images/NetBSD-10.0-amd64.iso",             asset: "NetBSD-10.0-amd64.iso",                    checksum: "official" }
+        - { path: "NetBSD-10.0/images/NetBSD-10.0-i386.iso",              asset: "NetBSD-10.0-i386.iso",                     checksum: "official" }
         - { path: "NetBSD-10.0/images/NetBSD-10.0-sparc64.iso",           asset: "NetBSD-10.0-sparc64.iso",                  checksum: "official" }
         - { path: "NetBSD-10.0/evbarm-aarch64/binary/gzimg/arm64.img.gz", asset: "NetBSD-10.0-evbarm-aarch64-arm64.img.gz", checksum: "gzip" }
         - { path: "NetBSD-10.1/images/NetBSD-10.1-amd64.iso",             asset: "NetBSD-10.1-amd64.iso",                    checksum: "official" }
+        - { path: "NetBSD-10.1/images/NetBSD-10.1-i386.iso",              asset: "NetBSD-10.1-i386.iso",                     checksum: "official" }
         - { path: "NetBSD-10.1/images/NetBSD-10.1-sparc64.iso",           asset: "NetBSD-10.1-sparc64.iso",                  checksum: "official" }
         - { path: "NetBSD-10.1/evbarm-aarch64/binary/gzimg/arm64.img.gz", asset: "NetBSD-10.1-evbarm-aarch64-arm64.img.gz", checksum: "gzip" }
     name: ${{ matrix.asset }}
@@ -105,17 +107,27 @@ jobs:
         path="${{ matrix.path }}"
         file="${{ matrix.asset }}"
 
-        # The authoritative SIZE comes from archive.netbsd.org itself: it
-        # answers HEAD normally, it only refuses to serve the bytes.
+        # The authoritative SIZE comes from archive.netbsd.org itself, when
+        # it answers HEAD.
         expected=$(curl -sSIL -A "$UA" -m 60 "$ARCHIVE/$path" | tr -d '\r' \
                    | awk 'toupper($1) ~ /^HTTP\// {code = $2; len = ""}
                           tolower($1) == "content-length:" {len = $2}
                           END {if (code == "200") print len}')
-        if [ -z "$expected" ]; then
+        if [ -n "$expected" ]; then
+          echo "expected size (archive.netbsd.org HEAD): $expected"
+        elif [ "${{ matrix.checksum }}" = "official" ]; then
+          # By 2026-12-06 the botcatcher answered most HEADs too: 402 for
+          # 10.0-i386, 10.1-i386 and 10.0-amd64, 200 for 10.1-amd64, from
+          # two hosts. An "official" entry does not need the archive's
+          # size -- the Verify step holds the bytes to the SHA512 file
+          # NetBSD publishes -- so the mirror's own size is used below.
+          echo "archive.netbsd.org gave no size for $path; using the mirror's, the official SHA512 verifies the bytes"
+        else
+          # A "gzip" entry has no published checksum: the archive's size
+          # is its only authority, so it fails closed.
           echo "archive.netbsd.org gave no size for $path"
           exit 1
         fi
-        echo "expected size (archive.netbsd.org HEAD): $expected"
 
         # The BYTES come from official NetBSD mirrors that still carry the
         # release in their main tree. No mirror on www.netbsd.org/mirrors/
@@ -139,14 +151,15 @@ jobs:
                         tolower($1) == "content-length:" {len = $2}
                         END {if (code == "200") print len}')
           echo "mirror size: ${size:-unavailable}"
-          if [ "$size" = "$expected" ]; then
+          if [ -n "$size" ] && { [ -z "$expected" ] || [ "$size" = "$expected" ]; }; then
+            want="${expected:-$size}"
             rm -f "$file"
             # --speed-limit aborts a stalled transfer so the next attempt
             # picks it up again, instead of hanging until the job timeout.
             for attempt in 1 2 3 4 5 6; do
               have=$(stat -c%s "$file" 2>/dev/null || echo 0)
-              if [ "$have" = "$expected" ]; then got="$base"; break; fi
-              echo "attempt $attempt: have $have of $expected bytes"
+              if [ "$have" = "$want" ]; then got="$base"; break; fi
+              echo "attempt $attempt: have $have of $want bytes"
               curl -fSL -A "$UA" -C - --speed-limit 10240 --speed-time 120 \
                 -o "$file" "$base/$path" || true
             done
